@@ -8,7 +8,7 @@ A Blender add-on that runs a [marimo](https://marimo.io) reactive notebook serve
 
 1. Install the add-on as a Blender extension.
 2. Open the **N** sidebar in the 3D viewport → **Notebook** panel.
-3. Click **Install Python Modules** once to pull marimo + deps from pip into Blender's extension site-packages.
+3. Click **Install Python Modules** once to pull marimo + deps into Blender's bundled `site-packages` (via `uv` when one is available, otherwise `pip`).
 4. Click **Start Notebook Server**. The browser opens to `http://127.0.0.1:2718`.
 5. In a cell:
    ```python

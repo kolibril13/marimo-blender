@@ -9,6 +9,7 @@ from .preferences import (
     StartMarimoServer,
     StartWithExample,
     StopMarimoServer,
+    cleanup_redraw_timer,
     draw_preferences,
 )
 
@@ -56,6 +57,7 @@ def unregister():
     from . import addon_setup, main_thread
 
     bpy.types.VIEW3D_HT_header.remove(marimo_header_btn)
+    cleanup_redraw_timer()
     for cls in reversed(classes):
         if hasattr(cls, 'bl_rna'):
             bpy.utils.unregister_class(cls)

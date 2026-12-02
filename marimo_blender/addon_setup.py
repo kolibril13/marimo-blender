@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import threading
 import traceback
 from typing import Any, Callable
@@ -41,6 +42,10 @@ class Executor:
                 self._is_running = False
                 _invoke_callback(finally_callback, self)
 
+        # Clear the previous run's status: otherwise the sidebar keeps
+        # reporting "Done with code: 0" from an earlier command for actions
+        # that never spawn a subprocess (e.g. "Nothing to uninstall").
+        self._exit_code = -1
         self._is_running = True
 
         thread = threading.Thread(target=_run_background, daemon=True)
@@ -55,24 +60,40 @@ class Executor:
 
     def exec_command(self, *args, env=None, line_callback=None, finally_callback: Callable[["Executor"], Any] = None):
         if self.is_running:
-            raise ValueError(f"Process is running: pid={self._process.pid}")
+            # self._process is already None once a finished command's reader
+            # has cleaned up but its finally_callback hasn't run yet, so don't
+            # dereference it unconditionally.
+            pid = self._process.pid if self._process is not None else '?'
+            raise ValueError(f"Process is running: pid={pid}")
 
-        self._exit_code = -1
+        # exec_function below resets _exit_code for us.
         self._process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
 
         def _enqueue_output():
             encoding = sys.getdefaultencoding()
-            assert self._process is not None
-            input_text_io = self._process.stdout
+            process = self._process
+            assert process is not None
+            input_text_io = process.stdout
             assert input_text_io is not None
 
-            while self._process.poll() is None:
-                for buffer in iter(input_text_io.readline, b''):
-                    text = buffer.decode(encoding).rstrip()
-                    _invoke_callback(line_callback, text)
+            # `errors='replace'`: installer output is not guaranteed to be
+            # UTF-8 (uv's progress bars, a dependency's build log, cp1252 on
+            # Windows). A single undecodable byte used to raise out of this
+            # thread, which lost the rest of the log, left exit_code at -1,
+            # and made _run_command_chain treat the command as failed and
+            # abandon the rest of the install.
+            #
+            # Reading to EOF once and then wait()ing also replaces a
+            # `while process.poll() is None` wrapper that re-entered readline
+            # after EOF — harmless only because stderr is merged into this
+            # pipe, which is what keeps EOF from arriving early.
+            for buffer in iter(input_text_io.readline, b''):
+                _invoke_callback(
+                    line_callback, buffer.decode(encoding, errors='replace').rstrip()
+                )
 
             input_text_io.close()
-            self._exit_code = self._process.poll()
+            self._exit_code = process.wait()
             self._process = None
 
         self.exec_function(_enqueue_output, finally_callback=finally_callback)
@@ -125,7 +146,31 @@ class Installer(Executor):
 
     @staticmethod
     def _site_packages_path() -> str | None:
-        return next((p for p in sys.path if p.endswith('site-packages')), None)
+        """The site-packages this extension installs into.
+
+        `sysconfig.get_paths()['purelib']` — Blender's own bundled
+        site-packages — and deliberately *not* the first `site-packages` on
+        `sys.path`. Once any installed extension ships wheels, Blender
+        creates `extensions/.local/lib/pythonX.Y/site-packages` and puts it
+        *earlier* on `sys.path`. That directory belongs to Blender's
+        extension wheel sync, which deletes every package no enabled
+        extension declares — so marimo installed there silently disappears
+        on a later startup (or on any headless run). `purelib` is never
+        pruned.
+
+        Falls back to the first `site-packages` on `sys.path` outside a
+        `.local` tree when purelib is missing or read-only (a
+        system-packaged Blender).
+        """
+        purelib = sysconfig.get_paths().get('purelib')
+        if purelib and os.path.isdir(purelib) and os.access(purelib, os.W_OK):
+            return purelib
+        candidates = [p for p in sys.path if p.endswith('site-packages')]
+        blender_managed = os.sep + '.local' + os.sep
+        return next(
+            (p for p in candidates if blender_managed not in p),
+            next(iter(candidates), None),
+        )
 
     @staticmethod
     def _requirement_name(requirement: str) -> str:
@@ -321,12 +366,17 @@ class Installer(Executor):
             self._canonical(self._requirement_name(d))
             for d in self.dependencies
         }
+        # Compared by realpath: the same directory can be spelled differently
+        # in sys.path than in the install target (symlinked Blender bundles,
+        # trailing separators), and a mismatch would warn about the managed
+        # copy shadowing itself.
+        target = os.path.realpath(site_packages_path) if site_packages_path else None
         other_paths = [
             p
             for p in sys.path
             if p.endswith('site-packages')
-            and p != site_packages_path
             and os.path.isdir(p)
+            and os.path.realpath(p) != target
         ]
         for path in other_paths:
             for dist in importlib.metadata.distributions(path=[path]):
@@ -480,6 +530,7 @@ class Installer(Executor):
         packages = self._target_removal_set(site_packages_path)
         if not packages:
             _invoke_callback(line_callback, "Nothing to uninstall.")
+            self._exit_code = -1  # no command ran; don't show a stale status
             self.invalidate_modules_cache()
             _invoke_callback(finally_callback, self)
             return

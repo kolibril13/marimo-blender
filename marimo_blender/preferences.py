@@ -28,6 +28,29 @@ def _tag_redraw_sidebars():
     return None
 
 
+def _resolve_filename(raw: str) -> str:
+    """Absolute path for the notebook the user typed in the sidebar.
+
+    The field is a plain text property, so it can hold `~/notes.py`, a path
+    relative to Blender's cwd, or Blender's own `//next-to-the-blend-file`
+    form. marimo expands none of those, so without this the server opens
+    (or creates) a notebook somewhere other than where the user meant.
+    """
+    if not raw:
+        return raw
+    return os.path.abspath(os.path.expanduser(bpy.path.abspath(raw)))
+
+
+def cleanup_redraw_timer():
+    """Drop a pending redraw timer. Called on unregister so a queued callback
+    cannot fire into the unloaded module."""
+    try:
+        if bpy.app.timers.is_registered(_tag_redraw_sidebars):
+            bpy.app.timers.unregister(_tag_redraw_sidebars)
+    except (ValueError, RuntimeError):
+        pass
+
+
 def _request_redraw(*_args):
     """Thread-safe redraw request for the installer/server callbacks.
 
@@ -146,7 +169,7 @@ class StartMarimoServer(bpy.types.Operator):
             prefs = context.preferences.addons[__package__].preferences
             addon_setup.server.start(
                 prefs.port,
-                prefs.filename,
+                _resolve_filename(prefs.filename),
                 line_callback=lambda line: _lines_append(line) or _request_redraw(),
                 finally_callback=_request_redraw,
             )
@@ -176,7 +199,7 @@ class StartWithExample(bpy.types.Operator):
         mode = SessionMode.RUN if self.app_view else SessionMode.EDIT
         addon_setup.server.start(
             prefs.port,
-            prefs.filename,
+            _resolve_filename(prefs.filename),
             mode=mode,
             line_callback=lambda line: _lines_append(line) or _request_redraw(),
             finally_callback=_request_redraw,

@@ -11,9 +11,10 @@ debugger, render hooks, etc. To make that safe in a thread, we also
 neutralize the subprocess-only side effects (setsid, parent poller, signal
 handlers, process-global fd redirection).
 
-Trade-off: cells run in a background thread, not Blender's main thread.
-Blender's API is not thread-safe — `bpy` reads tend to work, writes may
-crash on complex operations.
+The kernel thread is still not safe for `bpy` on its own, so we also
+register a cell executor that hands each cell body to Blender's main thread
+(see `_register_main_thread_executor` and `main_thread`). Trade-off: a
+running cell blocks Blender's UI.
 """
 from __future__ import annotations
 
@@ -160,7 +161,10 @@ def _patch_queue_manager() -> None:
 
     original_init = queue_mod.QueueManagerImpl.__init__
 
-    def patched_init(self, *, use_multiprocessing: bool) -> None:
+    # Accepts whatever the caller passes (marimo has moved this argument
+    # between positional and keyword-only) and discards it: the point of the
+    # patch is that the answer is always False.
+    def patched_init(self, *_args: Any, **_kwargs: Any) -> None:
         original_init(self, use_multiprocessing=False)
 
     queue_mod.QueueManagerImpl.__init__ = patched_init
