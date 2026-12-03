@@ -4,7 +4,9 @@
 A Blender add-on that runs a [marimo](https://marimo.io) reactive notebook server inside Blender, so cells can `import bpy` and drive the running scene live.
 
 
-## Quick start
+## Quick start (click to watch the video on youtube)
+
+[![Watch the demo](https://img.youtube.com/vi/faDD2P8prEg/maxresdefault.jpg)](https://www.youtube.com/watch?v=faDD2P8prEg)
 
 1. Install the add-on as a Blender extension.
 2. Open the **N** sidebar in the 3D viewport → **Notebook** panel.
