@@ -136,8 +136,12 @@ class Installer(Executor):
     # trailing `config_overrides`. A floating range means a reinstall can
     # silently land on a marimo the patches no longer fit. Bump this
     # deliberately, after re-checking the symbols marimo_patches touches.
+    # 0.26.1 was diffed against 0.26.0: `launch_kernel`'s signature, the
+    # executor registry / `DefaultExecutor`, `QueueManagerImpl.__init__`,
+    # `restore_signals` / `start_parent_poller` and the `ThreadSafe*` stream
+    # classes are all unchanged there.
     dependencies = [
-        "marimo==0.26.0",
+        "marimo==0.26.1",
     ]
 
     def __init__(self):
@@ -175,7 +179,7 @@ class Installer(Executor):
     @staticmethod
     def _requirement_name(requirement: str) -> str:
         """The bare distribution/module name of a requirement string:
-        ``marimo==0.26.0`` -> ``marimo``."""
+        ``marimo==0.26.1`` -> ``marimo``."""
         return re.split(r"[<>=!~\s\[]", requirement, maxsplit=1)[0]
 
     def get_required_modules(self) -> dict[str, bool]:
@@ -407,7 +411,7 @@ class Installer(Executor):
 
         # Install the requirement strings, not the bare module names that
         # get_required_modules() is keyed by: handing pip `marimo` instead of
-        # `marimo==0.26.0` throws the pin away and installs whatever is
+        # `marimo==0.26.1` throws the pin away and installs whatever is
         # newest, which is how an addon pinned to <0.24 ended up running
         # marimo 0.25.
         installed = self.get_required_modules()
