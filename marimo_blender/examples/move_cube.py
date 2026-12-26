@@ -24,10 +24,6 @@ def _(mo):
 @app.cell
 def _(bpy, x, y, z):
     bpy.data.objects["Cube"].location = (x.value, y.value, z.value)
-    return
-
-
-
 
 
 if __name__ == "__main__":
